@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Kinetic Art Lab — Hand + Sound</title>
+    <link rel="stylesheet" href="style.css">
+    
+    <!-- MediaPipe dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+    <div id="loading">Loading AI Models... Please wait and allow camera access.</div>
+    
+    <div id="container">
+        <!-- The video feed from webcam (hidden, used for processing) -->
+        <video class="input_video" autoplay playsinline></video>
+        <!-- The canvas to draw the camera feed and hand landmarks -->
+        <canvas class="output_canvas"></canvas>
+        <!-- The canvas container for the Three.js 3D scene -->
+        <div id="canvas-container"></div>
+        <div id="dim-overlay" class="dim-overlay" aria-hidden="true"></div>
+    </div>
+    
+    <!-- Left column: hands + visual art controls -->
+    <div id="left-stack">
+        <div id="ui">
+            <h2>Hands</h2>
+            <div class="control-panel">
+                <div class="hand-info">
+                    <strong>Hand 1 — Rotation</strong><br>
+                    <span id="dist1">0.00</span>
+                </div>
+                <div class="hand-info">
+                    <strong>Hand 2 — Spacing</strong><br>
+                    <span id="dist2">0.00</span>
+                </div>
+            </div>
+            <div class="audio-row">
+                <button type="button" id="audio-toggle" class="audio-btn" aria-pressed="false" title="Browsers need a tap to play sound">🔇 Enable audio</button>
+                <p class="audio-hint">Beat Lab: drums + synth bass/lead. Tap to start.</p>
+            </div>
+        </div>
+
+        <aside id="visual-panel" class="visual-panel" aria-label="Visual art controls">
+            <div class="visual-panel-header">
+                <h3>Visual Art</h3>
+                <button type="button" id="visual-panel-toggle" class="panel-collapse-btn visual-collapse" title="Collapse panel" aria-expanded="true">▶</button>
+            </div>
+            <div class="visual-panel-body" id="visual-panel-body">
+                <label class="field">
+                    <span class="label-text">Insane preset</span>
+                    <select id="vx-preset" class="select-input">
+                        <option value="chrome">Chrome molecule</option>
+                        <option value="neon">Neon swarm</option>
+                        <option value="void">Void temple</option>
+                        <option value="acid">Acid helix</option>
+                        <option value="glitch">Glitch galaxy</option>
+                        <option value="cyber">Cyber torus storm</option>
+                        <option value="plasma">Plasma shell</option>
+                        <option value="gold">Midas lattice</option>
+                        <option value="ice">Crystal fracture</option>
+                        <option value="lava">Magma block</option>
+                        <option value="wire">Wireframe god</option>
+                        <option value="chaos">Chaos singularity</option>
+                    </select>
+                </label>
+
+                <div class="field-group">
+                    <h4>Form</h4>
+                    <label class="field">
+                        <span class="label-text">Primitive shape</span>
+                        <select id="vx-shape" class="select-input">
+                            <option value="sphere">Sphere</option>
+                            <option value="box">Cube</option>
+                            <option value="torus">Torus</option>
+                            <option value="icosahedron">Icosahedron</option>
+                            <option value="octahedron">Octahedron</option>
+                            <option value="tetrahedron">Tetrahedron</option>
+                            <option value="dodecahedron">Dodecahedron</option>
+                            <option value="torusKnot">Torus knot</option>
+                            <option value="cone">Cone</option>
+                            <option value="cylinder">Cylinder</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span class="label-text">Formation / layout</span>
+                        <select id="vx-layout" class="select-input">
+                            <option value="hollow">Hollow cube frame</option>
+                            <option value="solid">Solid block grid</option>
+                            <option value="shell">Spherical shell (fibonacci)</option>
+                            <option value="ring">Atomic rings</option>
+                            <option value="helix">Double helix</option>
+                            <option value="galaxy">Spiral galaxy</option>
+                            <option value="torusForm">Torus formation</option>
+                            <option value="chaos">Chaos cloud</option>
+                            <option value="beam">Light beam stack</option>
+                            <option value="mandala">Mandala layers</option>
+                        </select>
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Complexity (grid) <span id="vx-grid-val" class="val">4</span></span>
+                        <input type="range" id="vx-grid" min="3" max="9" value="4" step="1">
+                    </label>
+                </div>
+
+                <div class="field-group">
+                    <h4>Surface &amp; color</h4>
+                    <label class="field range-field">
+                        <span class="label-text">Hue <span id="vx-hue-val" class="val">200°</span></span>
+                        <input type="range" id="vx-hue" min="0" max="360" value="200">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Saturation <span id="vx-sat-val" class="val">12%</span></span>
+                        <input type="range" id="vx-sat" min="0" max="100" value="12">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Lightness <span id="vx-light-val" class="val">72%</span></span>
+                        <input type="range" id="vx-light" min="5" max="95" value="72">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Metalness <span id="vx-metal-val" class="val">100%</span></span>
+                        <input type="range" id="vx-metal" min="0" max="100" value="100">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Roughness <span id="vx-rough-val" class="val">18%</span></span>
+                        <input type="range" id="vx-rough" min="0" max="100" value="18">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Emissive (glow) <span id="vx-emit-val" class="val">0%</span></span>
+                        <input type="range" id="vx-emit" min="0" max="100" value="0">
+                    </label>
+                    <label class="field">
+                        <span class="label-text">Render mode</span>
+                        <select id="vx-mode" class="select-input">
+                            <option value="solid">Solid shaded</option>
+                            <option value="wireframe">Wireframe only</option>
+                            <option value="both">Solid + wire overlay</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="field-group">
+                    <h4>Motion &amp; energy</h4>
+                    <label class="field range-field">
+                        <span class="label-text">Spin multiplier <span id="vx-spin-val" class="val">100%</span></span>
+                        <input type="range" id="vx-spin" min="0" max="300" value="100">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Wave turbulence <span id="vx-wave-val" class="val">20%</span></span>
+                        <input type="range" id="vx-wave" min="0" max="100" value="20">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Pulse breathe <span id="vx-pulse-val" class="val">15%</span></span>
+                        <input type="range" id="vx-pulse" min="0" max="100" value="15">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Chaos jitter <span id="vx-chaos-val" class="val">0%</span></span>
+                        <input type="range" id="vx-chaos" min="0" max="100" value="0">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Spacing scale <span id="vx-space-val" class="val">100%</span></span>
+                        <input type="range" id="vx-space" min="40" max="180" value="100">
+                    </label>
+                </div>
+
+                <div class="field-group">
+                    <h4>Audio → visuals</h4>
+                    <p class="visual-audio-desc">Beat Lab is analysed in real time. Mic uses your laptop mic/headset. <strong>Tab audio</strong>: pick a Chrome tab playing music to drive visuals (desktop app audio needs a virtual cable or similar).</p>
+                    <button type="button" class="visual-audio-btn" id="btn-mic-visual">🎤 Mic input</button>
+                    <button type="button" class="visual-audio-btn" id="btn-tab-audio-visual">🖥️ Tab / desktop audio</button>
+                    <p class="visual-audio-status" id="mic-visual-status">Capture: off</p>
+                    <label class="field range-field">
+                        <span class="label-text">Beat Lab drive <span id="vx-audio-beat-val" class="val">75%</span></span>
+                        <input type="range" id="vx-audio-beat" min="0" max="100" value="75">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Mic drive <span id="vx-audio-mic-val" class="val">50%</span></span>
+                        <input type="range" id="vx-audio-mic" min="0" max="100" value="50">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Tab audio drive <span id="vx-audio-tab-val" class="val">65%</span></span>
+                        <input type="range" id="vx-audio-tab" min="0" max="100" value="65">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Hands + audio blend <span id="vx-audio-hands-val" class="val">70%</span></span>
+                        <input type="range" id="vx-audio-hands" min="0" max="100" value="70">
+                    </label>
+                </div>
+
+                <div class="field-group">
+                    <h4>Atmosphere</h4>
+                    <label class="field range-field">
+                        <span class="label-text">Fog density <span id="vx-fog-val" class="val">0%</span></span>
+                        <input type="range" id="vx-fog" min="0" max="100" value="0">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Scene dim (overlay) <span id="vx-dim-val" class="val">0%</span></span>
+                        <input type="range" id="vx-dim" min="0" max="85" value="0">
+                    </label>
+                    <label class="field range-field">
+                        <span class="label-text">Light strobe <span id="vx-strobe-val" class="val">0%</span></span>
+                        <input type="range" id="vx-strobe" min="0" max="100" value="0">
+                    </label>
+                </div>
+
+                <p class="visual-panel-foot">Rebuilds live. Hands still drive rotation &amp; spread.</p>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Audio FX panel (right side) -->
+    <aside id="audio-panel" class="audio-panel" aria-label="Audio effects">
+        <div class="audio-panel-header">
+            <h3>Beat Lab</h3>
+            <button type="button" id="audio-panel-toggle" class="panel-collapse-btn" title="Collapse panel" aria-expanded="true">◀</button>
+        </div>
+        <div class="audio-panel-body" id="audio-panel-body">
+            <label class="field">
+                <span class="label-text">Groove style</span>
+                <select id="fx-preset" class="select-input">
+                    <option value="house">House — four on floor</option>
+                    <option value="techno">Techno — stomp</option>
+                    <option value="dnb">DnB — roller</option>
+                    <option value="synthwave">Synthwave</option>
+                    <option value="hiphop">Hip-hop boom</option>
+                    <option value="idm">IDM glitch</option>
+                    <option value="minimal">Minimal micro</option>
+                    <option value="ambient">Ambient sparse</option>
+                </select>
+            </label>
+
+            <label class="field range-field">
+                <span class="label-text">Master volume <span id="fx-master-val" class="val">90%</span></span>
+                <input type="range" id="fx-master" min="0" max="100" value="90">
+            </label>
+            <label class="field range-field">
+                <span class="label-text">Motion → BPM &amp; filter <span id="fx-motion-val" class="val">100%</span></span>
+                <input type="range" id="fx-motion" min="0" max="100" value="100">
+            </label>
+            <label class="field range-field">
+                <span class="label-text">Tempo (BPM) <span id="fx-bpm-val" class="val">124</span></span>
+                <input type="range" id="fx-bpm" min="72" max="168" value="124" step="1">
+            </label>
+
+            <div class="field-group">
+                <h4>Room &amp; space</h4>
+                <label class="field range-field">
+                    <span class="label-text">Reverb <span id="fx-reverb-val" class="val">25%</span></span>
+                    <input type="range" id="fx-reverb" min="0" max="100" value="25">
+                </label>
+                <label class="field range-field">
+                    <span class="label-text">Delay mix <span id="fx-delay-mix-val" class="val">22%</span></span>
+                    <input type="range" id="fx-delay-mix" min="0" max="100" value="22">
+                </label>
+                <label class="field range-field">
+                    <span class="label-text">Delay time <span id="fx-delay-time-val" class="val">50%</span></span>
+                    <input type="range" id="fx-delay-time" min="0" max="100" value="50">
+                </label>
+                <label class="field range-field">
+                    <span class="label-text">Delay feedback <span id="fx-delay-fb-val" class="val">20%</span></span>
+                    <input type="range" id="fx-delay-fb" min="0" max="100" value="20">
+                </label>
+            </div>
+
+            <div class="field-group">
+                <h4>Synth voices</h4>
+                <label class="field">
+                    <span class="label-text">Oscillator</span>
+                    <select id="fx-filter-type" class="select-input">
+                        <option value="sawtooth">Saw (classic)</option>
+                        <option value="square">Square (retro)</option>
+                        <option value="triangle">Triangle (soft)</option>
+                        <option value="sine">Sine (pure)</option>
+                    </select>
+                </label>
+                <label class="field range-field">
+                    <span class="label-text">Filter cutoff <span id="fx-bright-val" class="val">55%</span></span>
+                    <input type="range" id="fx-bright" min="0" max="100" value="55">
+                </label>
+                <label class="field range-field">
+                    <span class="label-text">Filter resonance <span id="fx-q-val" class="val">35%</span></span>
+                    <input type="range" id="fx-q" min="1" max="100" value="35">
+                </label>
+            </div>
+
+            <div class="field-group">
+                <h4>Drums &amp; mix</h4>
+                <label class="field range-field">
+                    <span class="label-text">Drum level <span id="fx-trem-val" class="val">72%</span></span>
+                    <input type="range" id="fx-trem" min="0" max="100" value="72">
+                </label>
+                <label class="field range-field">
+                    <span class="label-text">Swing / shuffle <span id="fx-trem-rate-val" class="val">35%</span></span>
+                    <input type="range" id="fx-trem-rate" min="0" max="100" value="35">
+                </label>
+                <label class="field range-field">
+                    <span class="label-text">Saturation <span id="fx-drive-val" class="val">8%</span></span>
+                    <input type="range" id="fx-drive" min="0" max="100" value="8">
+                </label>
+                <label class="field">
+                    <span class="label-text">Bass key</span>
+                    <select id="fx-chord" class="select-input">
+                        <option value="minor">A minor</option>
+                        <option value="major">C major</option>
+                        <option value="sus2">D sus2</option>
+                        <option value="power">E power</option>
+                        <option value="octaves">Sub octaves</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="field-group">
+                <h4>Dynamics</h4>
+                <label class="field range-field">
+                    <span class="label-text">Bus compression <span id="fx-comp-val" class="val">42%</span></span>
+                    <input type="range" id="fx-comp" min="0" max="100" value="42">
+                </label>
+            </div>
+
+            <p class="audio-panel-foot">16-step sequencer: kick, snare, hats, bass &amp; lead synths. Hands push tempo &amp; filter.</p>
+        </div>
+    </aside>
+
+    <script src="script.js"></script>
+</body>
+</html>
